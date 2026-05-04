@@ -12,7 +12,7 @@ use crate::line_range::{LineRanges, MaxBufferedLineNumber, RangeCheckResult};
 use crate::output::{OutputHandle, OutputType};
 #[cfg(feature = "paging")]
 use crate::paging::PagingMode;
-use crate::printer::{InteractivePrinter, Printer, SimplePrinter};
+use crate::printer::{InteractivePrinter, LineAction, Printer, SimplePrinter};
 use std::collections::VecDeque;
 use std::io::{self, BufRead, Write};
 use std::mem;
@@ -310,9 +310,9 @@ impl Controller<'_> {
 
             match line_ranges.check(line_nr, max_buffered_line_number) {
                 RangeCheckResult::BeforeOrBetweenRanges => {
-                    // Call the printer in case we need to call the syntax highlighter
-                    // for this line. However, set `out_of_range` to `true`.
-                    printer.print_line(true, writer, line_nr, &line, max_buffered_line_number)?;
+                    // Call the printer to process syntax highlighting state
+                    // for this line, but don't output it.
+                    printer.print_line(LineAction::ProcessOnly, writer, line_nr, &line, max_buffered_line_number)?;
                     mid_range = false;
                 }
 
@@ -327,7 +327,7 @@ impl Controller<'_> {
                         }
                     }
 
-                    printer.print_line(false, writer, line_nr, &line, max_buffered_line_number)?;
+                    printer.print_line(LineAction::Print, writer, line_nr, &line, max_buffered_line_number)?;
                     if self.config.unbuffered {
                         writer.flush()?;
                     }

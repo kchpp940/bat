@@ -39,6 +39,19 @@ use crate::wrapping::WrappingMode;
 use crate::BinaryBehavior;
 use crate::StripAnsiMode;
 
+/// 指示 printer 如何处理每一行的枚举
+/// 由 Controller 决定，Printer 仅执行相应操作
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LineAction {
+    /// 处理语法高亮状态并输出该行
+    Print,
+    /// 仅处理语法高亮状态（用于范围外的行，保持高亮连续性）
+    /// 对于不需要状态维护的 Printer（如 SimplePrinter），这等同于 Skip
+    ProcessOnly,
+    /// 完全跳过该行（不处理，不输出）
+    Skip,
+}
+
 // Return the displayed width of a character.
 //
 // Control characters (0x00..=0x1F and 0x7F) are rendered by the terminal
@@ -92,7 +105,7 @@ pub(crate) trait Printer {
 
     fn print_line(
         &mut self,
-        out_of_range: bool,
+        action: LineAction,
         handle: &mut OutputHandle,
         line_number: usize,
         line_buffer: &[u8],
@@ -134,50 +147,55 @@ impl Printer for SimplePrinter<'_> {
 
     fn print_line(
         &mut self,
-        out_of_range: bool,
+        action: LineAction,
         handle: &mut OutputHandle,
         _line_number: usize,
         line_buffer: &[u8],
         _max_buffered_line_number: MaxBufferedLineNumber,
     ) -> Result<()> {
-        // Skip squeezed lines.
-        if let Some(squeeze_limit) = self.config.squeeze_lines {
-            if String::from_utf8_lossy(line_buffer)
-                .trim_end_matches(['\r', '\n'])
-                .is_empty()
-            {
-                self.consecutive_empty_lines += 1;
-                if self.consecutive_empty_lines > squeeze_limit {
-                    return Ok(());
-                }
-            } else {
-                self.consecutive_empty_lines = 0;
-            }
-        }
-
-        if !out_of_range {
-            if self.config.show_nonprintable {
-                let line = replace_nonprintable(
-                    line_buffer,
-                    self.config.tab_width,
-                    self.config.nonprintable_notation,
-                );
-                write!(handle, "{line}")?;
-            } else {
-                match handle {
-                    OutputHandle::IoWrite(handle) => handle.write_all(line_buffer)?,
-                    OutputHandle::FmtWrite(handle) => {
-                        write!(
-                            handle,
-                            "{}",
-                            std::str::from_utf8(line_buffer).map_err(|_| Error::Msg(
-                                "encountered invalid utf8 while printing to non-io buffer"
-                                    .to_string()
-                            ))?
-                        )?;
+        match action {
+            LineAction::Print => {
+                // Skip squeezed lines.
+                if let Some(squeeze_limit) = self.config.squeeze_lines {
+                    if String::from_utf8_lossy(line_buffer)
+                        .trim_end_matches(['\r', '\n'])
+                        .is_empty()
+                    {
+                        self.consecutive_empty_lines += 1;
+                        if self.consecutive_empty_lines > squeeze_limit {
+                            return Ok(());
+                        }
+                    } else {
+                        self.consecutive_empty_lines = 0;
                     }
                 }
-            };
+
+                if self.config.show_nonprintable {
+                    let line = replace_nonprintable(
+                        line_buffer,
+                        self.config.tab_width,
+                        self.config.nonprintable_notation,
+                    );
+                    write!(handle, "{line}")?;
+                } else {
+                    match handle {
+                        OutputHandle::IoWrite(handle) => handle.write_all(line_buffer)?,
+                        OutputHandle::FmtWrite(handle) => {
+                            write!(
+                                handle,
+                                "{}",
+                                std::str::from_utf8(line_buffer).map_err(|_| Error::Msg(
+                                    "encountered invalid utf8 while printing to non-io buffer"
+                                        .to_string()
+                                ))?
+                            )?;
+                        }
+                    }
+                }
+            }
+            LineAction::ProcessOnly | LineAction::Skip => {
+                // SimplePrinter 不需要维护语法高亮状态，所以直接跳过
+            }
         }
         Ok(())
     }
@@ -622,7 +640,7 @@ impl Printer for InteractivePrinter<'_> {
 
     fn print_line(
         &mut self,
-        out_of_range: bool,
+        action: LineAction,
         handle: &mut OutputHandle,
         line_number: usize,
         line_buffer: &[u8],
@@ -672,8 +690,20 @@ impl Printer for InteractivePrinter<'_> {
         };
 
         let regions = self.highlight_regions_for_line(&line)?;
-        if out_of_range {
-            return Ok(());
+
+        match action {
+            LineAction::Print => {
+                // Continue to output logic below
+            }
+            LineAction::ProcessOnly => {
+                // Only process syntax highlighting state, don't output
+                return Ok(());
+            }
+            LineAction::Skip => {
+                // InteractivePrinter needs to process all lines for syntax highlighting state
+                // So Skip is treated as ProcessOnly
+                return Ok(());
+            }
         }
 
         // Skip squeezed lines.
