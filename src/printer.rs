@@ -211,8 +211,6 @@ pub(crate) struct InteractivePrinter<'a> {
     consecutive_empty_lines: usize,
     strip_ansi: bool,
     strip_overstrike: bool,
-    syntax_name: Option<String>,
-    snippet_header_printed: bool,
 }
 
 impl<'a> InteractivePrinter<'a> {
@@ -226,16 +224,7 @@ impl<'a> InteractivePrinter<'a> {
 
         let background_color_highlight = theme.settings.line_highlight;
 
-        let colored_output = if config.snippet_mode {
-            match config.snippet_format {
-                crate::config::SnippetFormat::Ansi => config.colored_output,
-                crate::config::SnippetFormat::Plain | crate::config::SnippetFormat::Markdown => false,
-            }
-        } else {
-            config.colored_output
-        };
-
-        let colors = if colored_output {
+        let colors = if config.colored_output {
             Colors::colored(theme, config.true_color)
         } else {
             Colors::plain()
@@ -244,21 +233,16 @@ impl<'a> InteractivePrinter<'a> {
         // Create decorations.
         let mut decorations: Vec<Box<dyn Decoration>> = Vec::new();
 
-        if config.snippet_mode {
-            // In snippet mode, disable decorations (line numbers, grid, etc.)
-            // to make output clean for copying
-        } else {
-            if config.style_components.numbers() {
-                decorations.push(Box::new(LineNumberDecoration::new(&colors)));
-            }
+        if config.style_components.numbers() {
+            decorations.push(Box::new(LineNumberDecoration::new(&colors)));
+        }
 
-            #[cfg(feature = "git")]
+        #[cfg(feature = "git")]
+        {
+            if config.style_components.changes()
+                && line_changes.as_ref().is_some_and(|c| !c.is_empty())
             {
-                if config.style_components.changes()
-                    && line_changes.as_ref().is_some_and(|c| !c.is_empty())
-                {
-                    decorations.push(Box::new(LineChangesDecoration::new(&colors)));
-                }
+                decorations.push(Box::new(LineChangesDecoration::new(&colors)));
             }
         }
 
@@ -268,7 +252,7 @@ impl<'a> InteractivePrinter<'a> {
         // The grid border decoration isn't added until after the panel_width calculation, since the
         // print_horizontal_line, print_header, and print_footer functions all assume the panel
         // width is without the grid border.
-        if !config.snippet_mode && config.style_components.grid() && !decorations.is_empty() {
+        if config.style_components.grid() && !decorations.is_empty() {
             decorations.push(Box::new(GridBorderDecoration::new(&colors)));
         }
 
@@ -289,9 +273,7 @@ impl<'a> InteractivePrinter<'a> {
 
         let needs_to_match_syntax = (!is_printing_binary
             || matches!(config.binary, BinaryBehavior::AsText))
-            && (colored_output || config.strip_ansi == StripAnsiMode::Auto);
-
-        let mut syntax_name: Option<String> = None;
+            && (config.colored_output || config.strip_ansi == StripAnsiMode::Auto);
 
         let (is_plain_text, strip_overstrike, highlighter_from_set) = if needs_to_match_syntax {
             // Determine the type of syntax for highlighting
@@ -304,15 +286,12 @@ impl<'a> InteractivePrinter<'a> {
                 input,
                 &config.syntax_mapping,
             ) {
-                Ok(syntax_in_set) => {
-                    syntax_name = Some(syntax_in_set.syntax.name.clone());
-                    (
-                        syntax_in_set.syntax.name == PLAIN_TEXT_SYNTAX,
-                        syntax_in_set.syntax.name == MANPAGE_SYNTAX
-                            || syntax_in_set.syntax.name == COMMAND_HELP_SYNTAX,
-                        Some(HighlighterFromSet::new(syntax_in_set, theme)),
-                    )
-                }
+                Ok(syntax_in_set) => (
+                    syntax_in_set.syntax.name == PLAIN_TEXT_SYNTAX,
+                    syntax_in_set.syntax.name == MANPAGE_SYNTAX
+                        || syntax_in_set.syntax.name == COMMAND_HELP_SYNTAX,
+                    Some(HighlighterFromSet::new(syntax_in_set, theme)),
+                ),
 
                 Err(Error::UndetectedSyntax(_)) => (
                     true,
@@ -354,8 +333,6 @@ impl<'a> InteractivePrinter<'a> {
             consecutive_empty_lines: 0,
             strip_ansi,
             strip_overstrike,
-            syntax_name,
-            snippet_header_printed: false,
         })
     }
 
@@ -603,15 +580,9 @@ impl Printer for InteractivePrinter<'_> {
     }
 
     fn print_footer(&mut self, handle: &mut OutputHandle, _input: &OpenedInput) -> Result<()> {
+        // If input is empty and quiet_empty is enabled, skip footer
         if self.content_type.is_none() && self.config.quiet_empty {
             return Ok(());
-        }
-
-        if self.config.snippet_mode
-            && matches!(self.config.snippet_format, crate::config::SnippetFormat::Markdown)
-            && self.snippet_header_printed
-        {
-            writeln!(handle, "```")?;
         }
 
         if self.config.style_components.grid()
@@ -692,6 +663,7 @@ impl Printer for InteractivePrinter<'_> {
                 }
             }
 
+            // If ANSI escape sequences are supposed to be stripped, do it before syntax highlighting.
             if self.strip_ansi {
                 line = strip_ansi(&line).into()
             }
@@ -704,20 +676,7 @@ impl Printer for InteractivePrinter<'_> {
             return Ok(());
         }
 
-        if self.config.snippet_mode
-            && matches!(self.config.snippet_format, crate::config::SnippetFormat::Markdown)
-            && !self.snippet_header_printed
-        {
-            let lang = self
-                .syntax_name
-                .as_deref()
-                .unwrap_or("")
-                .to_lowercase()
-                .replace(' ', "-");
-            writeln!(handle, "```{}", lang)?;
-            self.snippet_header_printed = true;
-        }
-
+        // Skip squeezed lines.
         if let Some(squeeze_limit) = self.config.squeeze_lines {
             if line.trim_end_matches(['\r', '\n']).is_empty() {
                 self.consecutive_empty_lines += 1;

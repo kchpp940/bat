@@ -20,7 +20,7 @@ use console::Term;
 use crate::input::{new_file_input, new_stdin_input};
 use bat::{
     bat_warning,
-    config::{Config, GrepConfig, SnippetFormat, VisibleLines},
+    config::{Config, VisibleLines},
     error::*,
     input::Input,
     line_range::{HighlightedLineRanges, LineRange, LineRanges},
@@ -445,8 +445,7 @@ impl App {
                     .map(|s| s.as_str())
                     == Some("always")
                 || self.matches.get_flag("force-colorization")
-                || self.number_from_cli
-                || self.matches.get_flag("snippet")),
+                || self.number_from_cli),
             tab_width: self
                 .matches
                 .get_one::<String>("tabs")
@@ -472,68 +471,25 @@ impl App {
             quiet_empty: self.matches.get_flag("quiet-empty"),
             unbuffered: self.matches.get_flag("unbuffered"),
             theme: theme(self.theme_options()).to_string(),
-            visible_lines: {
-                let grep_patterns: Vec<String> = self
-                    .matches
-                    .get_many::<String>("grep")
-                    .map(|vs| vs.cloned().collect())
-                    .unwrap_or_default();
+            visible_lines: match self.matches.try_contains_id("diff").unwrap_or_default()
+                && self.matches.get_flag("diff")
+            {
+                #[cfg(feature = "git")]
+                true => VisibleLines::DiffContext(
+                    self.matches
+                        .get_one::<String>("diff-context")
+                        .and_then(|t| t.parse().ok())
+                        .unwrap_or(2),
+                ),
 
-                if !grep_patterns.is_empty() {
-                    let context_both = self
-                        .matches
-                        .get_one::<String>("grep-context")
-                        .and_then(|t| t.parse::<usize>().ok());
-                    let context_before = self
-                        .matches
-                        .get_one::<String>("grep-before")
-                        .and_then(|t| t.parse::<usize>().ok());
-                    let context_after = self
-                        .matches
-                        .get_one::<String>("grep-after")
-                        .and_then(|t| t.parse::<usize>().ok());
-
-                    let context_before = context_before.or(context_both).unwrap_or(0);
-                    let context_after = context_after.or(context_both).unwrap_or(0);
-
-                    VisibleLines::Grep(GrepConfig {
-                        patterns: grep_patterns,
-                        context_before,
-                        context_after,
-                    })
-                } else if self.matches.try_contains_id("diff").unwrap_or_default()
-                    && self.matches.get_flag("diff")
-                {
-                    #[cfg(feature = "git")]
-                    {
-                        VisibleLines::DiffContext(
-                            self.matches
-                                .get_one::<String>("diff-context")
-                                .and_then(|t| t.parse().ok())
-                                .unwrap_or(2),
-                        )
-                    }
-                    #[cfg(not(feature = "git"))]
-                    {
-                        VisibleLines::Ranges(
-                            self.matches
-                                .get_many::<String>("line-range")
-                                .map(|vs| vs.map(|s| LineRange::from(s.as_str())).collect())
-                                .transpose()?
-                                .map(LineRanges::from)
-                                .unwrap_or_default(),
-                        )
-                    }
-                } else {
-                    VisibleLines::Ranges(
-                        self.matches
-                            .get_many::<String>("line-range")
-                            .map(|vs| vs.map(|s| LineRange::from(s.as_str())).collect())
-                            .transpose()?
-                            .map(LineRanges::from)
-                            .unwrap_or_default(),
-                    )
-                }
+                _ => VisibleLines::Ranges(
+                    self.matches
+                        .get_many::<String>("line-range")
+                        .map(|vs| vs.map(|s| LineRange::from(s.as_str())).collect())
+                        .transpose()?
+                        .map(LineRanges::from)
+                        .unwrap_or_default(),
+                ),
             },
             style_components,
             syntax_mapping,
@@ -565,13 +521,6 @@ impl App {
             } else {
                 None
             },
-            snippet_mode: self.matches.get_flag("snippet"),
-            snippet_format: self
-                .matches
-                .get_one::<String>("snippet-format")
-                .map(|s| SnippetFormat::from_str(s))
-                .transpose()?
-                .unwrap_or_default(),
         })
     }
 

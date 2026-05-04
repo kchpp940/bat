@@ -175,53 +175,6 @@ bat main.cpp | xclip
 ```
 `bat` will detect that the output is being redirected and print the plain file contents.
 
-#### Grep and Snippet
-
-`bat` provides built-in support for searching and exporting code snippets.
-
-**Search with grep:**
-
-Use `--grep` to show only lines matching a regex pattern, with optional context:
-
-```bash
-# Show lines containing 'fn main'
-bat --grep "fn main" src/main.rs
-
-# Show matching lines with 2 lines of context before and after
-bat --grep "error" --grep-context 2 src/lib.rs
-
-# Show matching lines with separate before/after context
-bat --grep "test" --grep-before 1 --grep-after 2 src/tests.rs
-
-# Multiple patterns
-bat --grep "fn" --grep "struct" src/main.rs
-```
-
-**Export code snippets:**
-
-Use `--snippet` to output code optimized for copying to issues, PRs, chat tools, and documentation:
-
-```bash
-# Plain text format (no colors, clean output)
-bat --snippet --snippet-format plain src/main.rs
-
-# Markdown code block format (for GitHub issues, PRs)
-bat --snippet --snippet-format markdown src/main.rs
-
-# ANSI format (with colors, for terminal display)
-bat --snippet --snippet-format ansi --color=always src/main.rs
-
-# Combine with line-range to export specific lines
-bat --snippet --snippet-format markdown --line-range 10:25 src/main.rs
-
-# Combine with grep to export matching lines
-bat --grep "fn test" --grep-context 1 --snippet --snippet-format markdown src/tests.rs
-```
-
-**Note about `--snippet` vs `--plain`:**
-- `--plain` (`-p`): Enables "loop through" mode like `cat`, no decorations, uses `SimplePrinter`
-- `--snippet`: Uses `InteractivePrinter` with formatting options, disables decorations, can output in different formats (ansi, plain, markdown). When both are specified, `--snippet` takes precedence because it forces `InteractivePrinter` usage.
-
 #### `man`
 
 `bat` can be used as a colorizing pager for `man`, by setting the

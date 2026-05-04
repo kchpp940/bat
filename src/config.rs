@@ -7,59 +7,6 @@ use crate::syntax_mapping::SyntaxMapping;
 use crate::wrapping::WrappingMode;
 use crate::StripAnsiMode;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SnippetFormat {
-    Ansi,
-    Plain,
-    Markdown,
-}
-
-impl Default for SnippetFormat {
-    fn default() -> Self {
-        SnippetFormat::Ansi
-    }
-}
-
-impl std::fmt::Display for SnippetFormat {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            SnippetFormat::Ansi => write!(f, "ansi"),
-            SnippetFormat::Plain => write!(f, "plain"),
-            SnippetFormat::Markdown => write!(f, "markdown"),
-        }
-    }
-}
-
-impl std::str::FromStr for SnippetFormat {
-    type Err = crate::error::Error;
-
-    fn from_str(s: &str) -> Result<Self, Self::Err> {
-        match s.to_lowercase().as_str() {
-            "ansi" => Ok(SnippetFormat::Ansi),
-            "plain" => Ok(SnippetFormat::Plain),
-            "markdown" => Ok(SnippetFormat::Markdown),
-            _ => Err(format!("Invalid snippet format: '{}'. Valid values: ansi, plain, markdown", s).into()),
-        }
-    }
-}
-
-#[derive(Debug, Clone, Default)]
-pub struct GrepConfig {
-    pub patterns: Vec<String>,
-    pub context_before: usize,
-    pub context_after: usize,
-}
-
-impl GrepConfig {
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    pub fn is_active(&self) -> bool {
-        !self.patterns.is_empty()
-    }
-}
-
 #[derive(Debug, Clone)]
 pub enum VisibleLines {
     /// Show all lines which are included in the line ranges
@@ -68,9 +15,6 @@ pub enum VisibleLines {
     #[cfg(feature = "git")]
     /// Only show lines surrounding added/deleted/modified lines
     DiffContext(usize),
-
-    /// Only show lines matching the grep pattern with context
-    Grep(GrepConfig),
 }
 
 impl VisibleLines {
@@ -79,14 +23,6 @@ impl VisibleLines {
             Self::Ranges(_) => false,
             #[cfg(feature = "git")]
             Self::DiffContext(_) => true,
-            Self::Grep(_) => false,
-        }
-    }
-
-    pub fn grep_mode(&self) -> bool {
-        match self {
-            Self::Grep(_) => true,
-            _ => false,
         }
     }
 }
@@ -180,12 +116,6 @@ pub struct Config<'a> {
 
     /// Whether or not to use unbuffered input reading for streaming use cases
     pub unbuffered: bool,
-
-    /// Whether to enable snippet output mode (optimized for copying code)
-    pub snippet_mode: bool,
-
-    /// The output format when using snippet mode
-    pub snippet_format: SnippetFormat,
 }
 
 #[cfg(all(feature = "minimal-application", feature = "paging"))]
