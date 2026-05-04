@@ -245,6 +245,27 @@ changes, grid, header\-filename, numbers, snip
 Possible values: *default*, full, auto, plain, changes, header, header-filename, header-filesize, grid,
 rule, numbers, snip.
 .HP
+\fB\-\-snippet\fR
+.IP
+Enable snippet output mode, which is optimized for copying code to issues, PRs,
+chat tools, and documentation. This mode disables decorations (line numbers, grid, etc.)
+and allows customization via '\-\-snippet\-format'. Note: this option takes precedence
+over '\-\-plain'/'\-p' because it forces the use of InteractivePrinter.
+.HP
+\fB\-\-snippet\-format\fR <format>
+.IP
+Specify the output format when using '\-\-snippet'.
+
+Possible values:
+.RS
+.IP "ansi (\fIdefault\fR)"
+Keep ANSI color codes for terminal display
+.IP "plain"
+Plain text without colors, clean output for copying
+.IP "markdown"
+Markdown code block format with language identifier (for GitHub issues, PRs, documentation)
+.RE
+.HP
 \fB\-r\fR, \fB\-\-line\-range\fR <N:M>...
 .IP
 Only print the specified range of lines for each file. For example:
@@ -258,6 +279,25 @@ prints lines 40 to the end of the file
 .IP "\-\-line\-range 30:+10"
 prints lines 30 to 40
 .RE
+.HP
+\fB\-G\fR, \fB\-\-grep\fR <pattern>...
+.IP
+Only show lines matching the given regular expression pattern. This is useful
+for extracting code snippets that contain specific keywords. Use '\-\-grep\-context'
+to show surrounding context lines. Multiple patterns can be specified.
+.HP
+\fB\-C\fR, \fB\-\-grep\-context\fR <N>
+.IP
+Show N lines of leading and trailing context around each matched line when
+using '\-\-grep'. This is equivalent to using both '\-\-grep\-before=N' and '\-\-grep\-after=N'.
+.HP
+\fB\-B\fR, \fB\-\-grep\-before\fR <N>
+.IP
+Show N lines of leading context before each matched line when using '\-\-grep'.
+.HP
+\fB\-\-grep\-after\fR <N>
+.IP
+Show N lines of trailing context after each matched line when using '\-\-grep'.
 .HP
 \fB\-L\fR, \fB\-\-list\-languages\fR
 .IP

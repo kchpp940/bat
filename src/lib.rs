@@ -60,5 +60,7 @@ pub use pretty_printer::{Input, PrettyPrinter, Syntax};
 pub use syntax_mapping::{MappingTarget, SyntaxMapping};
 pub use wrapping::WrappingMode;
 
+pub use config::{GrepConfig, SnippetFormat};
+
 #[cfg(feature = "paging")]
 pub use paging::PagingMode;

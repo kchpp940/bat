@@ -1628,6 +1628,213 @@ fn diagnostic_works_with_invalid_config() {
         .stdout(predicate::str::contains("#### Software version"));
 }
 
+// ===============================================================================================
+// Grep and Snippet Feature Tests
+// ===============================================================================================
+
+#[test]
+fn grep_basic() {
+    bat()
+        .arg("multiline.txt")
+        .arg("--grep=line 5")
+        .assert()
+        .success()
+        .stdout("line 5\n");
+}
+
+#[test]
+fn grep_with_context_both() {
+    bat()
+        .arg("multiline.txt")
+        .arg("--grep=line 5")
+        .arg("--grep-context=2")
+        .assert()
+        .success()
+        .stdout("line 3\nline 4\nline 5\nline 6\nline 7\n");
+}
+
+#[test]
+fn grep_with_context_before_after() {
+    bat()
+        .arg("multiline.txt")
+        .arg("--grep=line 5")
+        .arg("--grep-before=1")
+        .arg("--grep-after=2")
+        .assert()
+        .success()
+        .stdout("line 4\nline 5\nline 6\nline 7\n");
+}
+
+#[test]
+fn grep_multiple_patterns() {
+    bat()
+        .arg("multiline.txt")
+        .arg("--grep=line 2")
+        .arg("--grep=line 8")
+        .assert()
+        .success()
+        .stdout("line 2\nline 8\n");
+}
+
+#[test]
+fn grep_with_context_multiple_matches() {
+    bat()
+        .arg("multiline.txt")
+        .arg("--grep=line 2")
+        .arg("--grep=line 8")
+        .arg("--grep-context=1")
+        .assert()
+        .success()
+        .stdout("line 1\nline 2\nline 3\nline 7\nline 8\nline 9\n");
+}
+
+#[test]
+fn grep_no_match() {
+    bat()
+        .arg("multiline.txt")
+        .arg("--grep=nonexistent pattern")
+        .assert()
+        .success()
+        .stdout("");
+}
+
+#[test]
+fn snippet_mode_plain() {
+    bat()
+        .arg("multiline.txt")
+        .arg("--snippet")
+        .arg("--snippet-format=plain")
+        .arg("--line-range=1:3")
+        .assert()
+        .success()
+        .stdout("line 1\nline 2\nline 3\n");
+}
+
+#[test]
+fn snippet_mode_markdown() {
+    bat()
+        .arg("multiline.txt")
+        .arg("--snippet")
+        .arg("--snippet-format=markdown")
+        .arg("--line-range=1:2")
+        .assert()
+        .success()
+        .stdout("```\nline 1\nline 2\n```\n");
+}
+
+#[test]
+fn snippet_mode_ansi() {
+    bat()
+        .arg("test.txt")
+        .arg("--snippet")
+        .arg("--snippet-format=ansi")
+        .arg("--color=always")
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("hello world"));
+}
+
+#[test]
+fn snippet_with_line_range() {
+    bat()
+        .arg("multiline.txt")
+        .arg("--snippet")
+        .arg("--snippet-format=plain")
+        .arg("--line-range=5:7")
+        .assert()
+        .success()
+        .stdout("line 5\nline 6\nline 7\n");
+}
+
+#[test]
+fn snippet_with_paging_never() {
+    bat()
+        .arg("test.txt")
+        .arg("--snippet")
+        .arg("--snippet-format=plain")
+        .arg("--paging=never")
+        .assert()
+        .success()
+        .stdout("hello world\n");
+}
+
+#[test]
+fn grep_with_snippet_plain() {
+    bat()
+        .arg("multiline.txt")
+        .arg("--grep=line 5")
+        .arg("--grep-context=1")
+        .arg("--snippet")
+        .arg("--snippet-format=plain")
+        .assert()
+        .success()
+        .stdout("line 4\nline 5\nline 6\n");
+}
+
+#[test]
+fn grep_with_snippet_markdown() {
+    bat()
+        .arg("multiline.txt")
+        .arg("--grep=line 3")
+        .arg("--snippet")
+        .arg("--snippet-format=markdown")
+        .assert()
+        .success()
+        .stdout("```\nline 3\n```\n");
+}
+
+#[test]
+fn default_output_unchanged_without_snippet() {
+    bat()
+        .arg("test.txt")
+        .assert()
+        .success()
+        .stdout("hello world\n");
+}
+
+#[test]
+fn default_output_unchanged_without_grep() {
+    bat()
+        .arg("multiline.txt")
+        .arg("--line-range=2:4")
+        .assert()
+        .success()
+        .stdout("line 2\nline 3\nline 4\n");
+}
+
+#[test]
+fn plain_mode_still_works() {
+    bat()
+        .arg("multiline.txt")
+        .arg("--plain")
+        .assert()
+        .success()
+        .stdout(
+            "line 1\nline 2\nline 3\nline 4\nline 5\nline 6\nline 7\nline 8\nline 9\nline 10\n",
+        );
+}
+
+#[test]
+fn highlight_line_still_works() {
+    bat()
+        .arg("multiline.txt")
+        .arg("--highlight-line=5")
+        .arg("--decorations=always")
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("line 5"));
+}
+
+#[test]
+fn paging_never_still_works() {
+    bat()
+        .arg("test.txt")
+        .arg("--paging=never")
+        .assert()
+        .success()
+        .stdout("hello world\n");
+}
+
 #[test]
 fn config_location_test() {
     bat_with_config()

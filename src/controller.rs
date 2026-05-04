@@ -1,12 +1,11 @@
 use crate::assets::HighlightingAssets;
-use crate::config::{Config, VisibleLines};
+use crate::config::{Config, GrepConfig, VisibleLines};
 #[cfg(feature = "git")]
 use crate::diff::{get_git_diff, LineChanges};
 use crate::error::*;
 use crate::input::{Input, InputReader, OpenedInput};
 #[cfg(feature = "lessopen")]
 use crate::lessopen::LessOpenPreprocessor;
-#[cfg(feature = "git")]
 use crate::line_range::LineRange;
 use crate::line_range::{LineRanges, MaxBufferedLineNumber, RangeCheckResult};
 use crate::output::{OutputHandle, OutputType};
@@ -18,6 +17,8 @@ use std::io::{self, BufRead, Write};
 use std::mem;
 
 use clircle::{Clircle, Identifier};
+#[cfg(any(feature = "build-assets", feature = "application"))]
+use regex::Regex;
 
 pub struct Controller<'a> {
     config: &'a Config<'a>,
@@ -224,6 +225,15 @@ impl Controller<'_> {
         }
 
         if !input.reader.first_line.is_empty() {
+            #[cfg(any(feature = "build-assets", feature = "application"))]
+            {
+                if let VisibleLines::Grep(ref grep_config) = self.config.visible_lines {
+                    self.print_file_grep(printer, writer, input, grep_config)?;
+                    printer.print_footer(writer, input)?;
+                    return Ok(());
+                }
+            }
+
             let line_ranges = match self.config.visible_lines {
                 VisibleLines::Ranges(ref line_ranges) => line_ranges.clone(),
                 #[cfg(feature = "git")]
@@ -240,11 +250,100 @@ impl Controller<'_> {
 
                     LineRanges::from(line_ranges)
                 }
+                #[cfg(any(feature = "build-assets", feature = "application"))]
+                VisibleLines::Grep(_) => unreachable!("Grep mode handled above"),
             };
 
             self.print_file_ranges(printer, writer, &mut input.reader, &line_ranges)?;
         }
         printer.print_footer(writer, input)?;
+
+        Ok(())
+    }
+
+    #[cfg(any(feature = "build-assets", feature = "application"))]
+    fn print_file_grep(
+        &self,
+        printer: &mut dyn Printer,
+        writer: &mut OutputHandle,
+        input: &mut OpenedInput,
+        grep_config: &GrepConfig,
+    ) -> Result<()> {
+        let mut all_lines: Vec<Vec<u8>> = Vec::new();
+        let mut line_buffer: Vec<u8> = Vec::new();
+
+        while input.reader.read_line(&mut line_buffer)? {
+            all_lines.push(mem::take(&mut line_buffer));
+        }
+
+        if all_lines.is_empty() {
+            return Ok(());
+        }
+
+        let regexes: Vec<Regex> = grep_config
+            .patterns
+            .iter()
+            .map(|p| Regex::new(p).map_err(|e| format!("Invalid regex pattern '{}': {}", p, e)))
+            .collect::<Result<Vec<_>, _>>()?;
+
+        let mut matching_lines: Vec<usize> = Vec::new();
+        for (line_idx, line) in all_lines.iter().enumerate() {
+            let line_number = line_idx + 1;
+            let line_str = String::from_utf8_lossy(line);
+
+            if regexes.iter().any(|re| re.is_match(&line_str)) {
+                matching_lines.push(line_number);
+            }
+        }
+
+        if matching_lines.is_empty() {
+            return Ok(());
+        }
+
+        let mut line_ranges: Vec<LineRange> = Vec::new();
+        for &line in &matching_lines {
+            let start = line.saturating_sub(grep_config.context_before);
+            let end = line + grep_config.context_after;
+            line_ranges.push(LineRange::new(start, end));
+        }
+
+        let line_ranges = LineRanges::from(line_ranges);
+
+        let total_lines = all_lines.len();
+        let style_snip = self.config.style_components.snip();
+        let mut first_range: bool = true;
+        let mut mid_range: bool = false;
+
+        for (line_idx, line) in all_lines.iter().enumerate() {
+            let line_number = line_idx + 1;
+            let max_buffered_line_number = MaxBufferedLineNumber::Final(total_lines);
+
+            match line_ranges.check(line_number, max_buffered_line_number) {
+                RangeCheckResult::BeforeOrBetweenRanges => {
+                    printer.print_line(true, writer, line_number, line, max_buffered_line_number)?;
+                    mid_range = false;
+                }
+                RangeCheckResult::InRange => {
+                    if style_snip {
+                        if first_range {
+                            first_range = false;
+                            mid_range = true;
+                        } else if !mid_range {
+                            mid_range = true;
+                            printer.print_snip(writer)?;
+                        }
+                    }
+
+                    printer.print_line(false, writer, line_number, line, max_buffered_line_number)?;
+                    if self.config.unbuffered {
+                        writer.flush()?;
+                    }
+                }
+                RangeCheckResult::AfterLastRange => {
+                    break;
+                }
+            }
+        }
 
         Ok(())
     }
