@@ -768,14 +768,107 @@ fn test_ranges_none() {
 }
 
 #[test]
-fn test_ranges_tentative_vs_final() {
+fn test_ranges_before_first_range() {
+    let ranges = ranges(&["3:8"]);
+
+    assert_eq!(
+        RangeCheckResult::BeforeOrBetweenRanges,
+        ranges.check(1, MaxBufferedLineNumber::Tentative(1))
+    );
+    assert_eq!(
+        RangeCheckResult::BeforeOrBetweenRanges,
+        ranges.check(2, MaxBufferedLineNumber::Tentative(2))
+    );
+}
+
+#[test]
+fn test_ranges_between_ranges() {
+    let ranges = ranges(&["1:2", "5:6"]);
+
+    assert_eq!(
+        RangeCheckResult::BeforeOrBetweenRanges,
+        ranges.check(3, MaxBufferedLineNumber::Tentative(3))
+    );
+    assert_eq!(
+        RangeCheckResult::BeforeOrBetweenRanges,
+        ranges.check(4, MaxBufferedLineNumber::Tentative(4))
+    );
+}
+
+#[test]
+fn test_ranges_after_last_range() {
+    let ranges = ranges(&["1:5"]);
+
+    assert_eq!(
+        RangeCheckResult::AfterLastRange,
+        ranges.check(6, MaxBufferedLineNumber::Final(10))
+    );
+    assert_eq!(
+        RangeCheckResult::AfterLastRange,
+        ranges.check(10, MaxBufferedLineNumber::Final(10))
+    );
+}
+
+#[test]
+fn test_ranges_multiple_with_context() {
+    let ranges = ranges(&["3::1", "7::1"]);
+
+    assert_eq!(
+        RangeCheckResult::InRange,
+        ranges.check(2, MaxBufferedLineNumber::Final(10))
+    );
+    assert_eq!(
+        RangeCheckResult::InRange,
+        ranges.check(3, MaxBufferedLineNumber::Final(10))
+    );
+    assert_eq!(
+        RangeCheckResult::InRange,
+        ranges.check(4, MaxBufferedLineNumber::Final(10))
+    );
+    assert_eq!(
+        RangeCheckResult::BeforeOrBetweenRanges,
+        ranges.check(5, MaxBufferedLineNumber::Final(10))
+    );
+    assert_eq!(
+        RangeCheckResult::InRange,
+        ranges.check(6, MaxBufferedLineNumber::Final(10))
+    );
+    assert_eq!(
+        RangeCheckResult::InRange,
+        ranges.check(7, MaxBufferedLineNumber::Final(10))
+    );
+    assert_eq!(
+        RangeCheckResult::InRange,
+        ranges.check(8, MaxBufferedLineNumber::Final(10))
+    );
+}
+
+#[test]
+fn test_ranges_single_line() {
+    let ranges = ranges(&["5:5"]);
+
+    assert_eq!(
+        RangeCheckResult::BeforeOrBetweenRanges,
+        ranges.check(4, MaxBufferedLineNumber::Final(10))
+    );
+    assert_eq!(
+        RangeCheckResult::InRange,
+        ranges.check(5, MaxBufferedLineNumber::Final(10))
+    );
+    assert_eq!(
+        RangeCheckResult::AfterLastRange,
+        ranges.check(6, MaxBufferedLineNumber::Final(10))
+    );
+}
+
+#[test]
+fn test_ranges_with_relative_from_end() {
     let ranges = ranges(&["-3:"]);
 
     assert_eq!(
         RangeCheckResult::BeforeOrBetweenRanges,
-        ranges.check(5, MaxBufferedLineNumber::Tentative(8))
+        ranges.check(1, MaxBufferedLineNumber::Tentative(1))
     );
-
     assert_eq!(
         RangeCheckResult::InRange,
         ranges.check(8, MaxBufferedLineNumber::Final(10))
@@ -787,5 +880,27 @@ fn test_ranges_tentative_vs_final() {
     assert_eq!(
         RangeCheckResult::InRange,
         ranges.check(10, MaxBufferedLineNumber::Final(10))
+    );
+}
+
+#[test]
+fn test_ranges_up_to_relative_from_end() {
+    let ranges = ranges(&[":-3"]);
+
+    assert_eq!(
+        RangeCheckResult::InRange,
+        ranges.check(1, MaxBufferedLineNumber::Final(10))
+    );
+    assert_eq!(
+        RangeCheckResult::InRange,
+        ranges.check(5, MaxBufferedLineNumber::Final(10))
+    );
+    assert_eq!(
+        RangeCheckResult::InRange,
+        ranges.check(7, MaxBufferedLineNumber::Final(10))
+    );
+    assert_eq!(
+        RangeCheckResult::AfterLastRange,
+        ranges.check(8, MaxBufferedLineNumber::Final(10))
     );
 }

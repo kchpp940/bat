@@ -509,3 +509,140 @@ fn line_range_negative_offset_up_to() {
         .success()
         .stdout("line 1\nline 2\nline 3\nline 4\nline 5\nline 6\nline 7\nline 8\n");
 }
+
+#[test]
+fn line_range_with_plain_mode_skips_process_only_lines() {
+    let output = bat()
+        .arg("multiline.txt")
+        .arg("--line-range=3:5")
+        .arg("--plain")
+        .assert()
+        .success()
+        .get_output()
+        .stdout
+        .clone();
+
+    let output_str = String::from_utf8_lossy(&output);
+    assert_eq!(output_str, "line 3\nline 4\nline 5\n");
+}
+
+#[test]
+fn line_range_with_plain_mode_and_paging_never() {
+    let output = bat()
+        .arg("multiline.txt")
+        .arg("--line-range=3:5")
+        .arg("--paging=never")
+        .assert()
+        .success()
+        .get_output()
+        .stdout
+        .clone();
+
+    let output_str = String::from_utf8_lossy(&output);
+    assert_eq!(output_str, "line 3\nline 4\nline 5\n");
+}
+
+#[test]
+fn highlight_line_outside_line_range_not_visible() {
+    let output = bat()
+        .arg("multiline.txt")
+        .arg("--line-range=3:5")
+        .arg("--highlight-line=1")
+        .arg("--style=numbers")
+        .arg("--decorations=always")
+        .arg("--color=never")
+        .arg("--terminal-width=80")
+        .assert()
+        .success()
+        .get_output()
+        .stdout
+        .clone();
+
+    let output_str = String::from_utf8_lossy(&output);
+    assert!(
+        !output_str.contains("line 1"),
+        "Line outside range should not appear in output"
+    );
+    assert!(
+        output_str.contains("line 3") && output_str.contains("line 4") && output_str.contains("line 5"),
+        "Lines inside range should appear"
+    );
+}
+
+#[test]
+fn highlight_line_inside_line_range_still_highlighted() {
+    let output = bat()
+        .arg("multiline.txt")
+        .arg("--line-range=3:5")
+        .arg("--highlight-line=4")
+        .arg("--style=numbers")
+        .arg("--decorations=always")
+        .arg("--color=always")
+        .arg("--terminal-width=80")
+        .assert()
+        .success()
+        .get_output()
+        .stdout
+        .clone();
+
+    let output_str = String::from_utf8_lossy(&output);
+    assert!(output_str.contains('\x1b'), "Highlighted line should have ANSI codes");
+}
+
+#[test]
+fn line_range_multiple_ranges_with_snip_in_plain_mode() {
+    let output = bat()
+        .arg("multiline.txt")
+        .arg("--line-range=1:2")
+        .arg("--line-range=5:6")
+        .arg("--plain")
+        .assert()
+        .success()
+        .get_output()
+        .stdout
+        .clone();
+
+    let output_str = String::from_utf8_lossy(&output);
+    assert_eq!(output_str, "line 1\nline 2\nline 5\nline 6\n");
+    assert!(
+        !output_str.contains("8<"),
+        "Plain mode should not show snip separator"
+    );
+}
+
+#[test]
+fn multiline_string_syntax_highlighting_with_line_range_middle() {
+    let output_full = bat()
+        .arg(format!("{}/multiline_string.rs", REGRESSION_DIR))
+        .arg("--color=always")
+        .arg("--decorations=never")
+        .arg("--paging=never")
+        .assert()
+        .success()
+        .get_output()
+        .stdout
+        .clone();
+
+    let output_range = bat()
+        .arg(format!("{}/multiline_string.rs", REGRESSION_DIR))
+        .arg("--line-range=5:10")
+        .arg("--color=always")
+        .arg("--decorations=never")
+        .arg("--paging=never")
+        .assert()
+        .success()
+        .get_output()
+        .stdout
+        .clone();
+
+    let full_str = String::from_utf8_lossy(&output_full);
+    let range_str = String::from_utf8_lossy(&output_range);
+
+    assert!(full_str.contains('\x1b'), "Full output should have ANSI codes");
+    assert!(range_str.contains('\x1b'), "Range output should also have ANSI codes");
+
+    assert!(
+        range_str.contains("The syntax highlighter needs to track state across lines."),
+        "Range should include expected content"
+    );
+}

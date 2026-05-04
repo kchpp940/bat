@@ -4235,3 +4235,348 @@ fn tcl_shebang_detection_expect() {
         .assert()
         .success();
 }
+
+mod output_pipeline_tests {
+    use super::*;
+
+    mod app_config_tests {
+        use super::*;
+
+        #[test]
+        fn plain_mode_disables_decorations() {
+            bat()
+                .arg("--plain")
+                .arg("--decorations=always")
+                .arg("multiline.txt")
+                .assert()
+                .success()
+                .stdout(predicate::str::is_match(r"^line \d$").count(10))
+                .stdout(predicate::str::starts_with("   1").not());
+        }
+
+        #[test]
+        fn double_plain_disables_paging_indicator() {
+            bat()
+                .arg("-pp")
+                .arg("--decorations=always")
+                .arg("--style=plain")
+                .arg("multiline.txt")
+                .assert()
+                .success()
+                .stdout(predicate::str::contains("line 1\nline 2"));
+        }
+
+        #[test]
+        fn paging_never_disables_pager() {
+            bat()
+                .arg("--paging=never")
+                .arg("test.txt")
+                .assert()
+                .success()
+                .stdout("hello world\n");
+        }
+
+        #[test]
+        fn line_range_single_line() {
+            bat()
+                .arg("--line-range=5:5")
+                .arg("multiline.txt")
+                .assert()
+                .success()
+                .stdout("line 5\n");
+        }
+
+        #[test]
+        fn line_range_multiple_discontinuous() {
+            bat()
+                .arg("--line-range=1:2")
+                .arg("--line-range=5:6")
+                .arg("multiline.txt")
+                .assert()
+                .success()
+                .stdout("line 1\nline 2\nline 5\nline 6\n");
+        }
+
+        #[test]
+        fn highlight_line_single() {
+            bat()
+                .arg("--highlight-line=3")
+                .arg("--style=numbers")
+                .arg("--decorations=always")
+                .arg("--color=never")
+                .arg("multiline.txt")
+                .assert()
+                .success();
+        }
+
+        #[test]
+        fn highlight_line_range() {
+            bat()
+                .arg("--highlight-line=3:5")
+                .arg("--style=numbers")
+                .arg("--decorations=always")
+                .arg("--color=never")
+                .arg("multiline.txt")
+                .assert()
+                .success();
+        }
+    }
+
+    mod snip_separator_tests {
+        use super::*;
+
+        #[test]
+        fn snip_shows_between_discontinuous_ranges() {
+            bat()
+                .arg("multiline.txt")
+                .arg("--style=numbers,snip")
+                .arg("--decorations=always")
+                .arg("--line-range=1:2")
+                .arg("--line-range=4:5")
+                .arg("--terminal-width=80")
+                .assert()
+                .success()
+                .stdout(predicate::str::contains("8<"))
+                .stdout(predicate::str::contains("line 1"))
+                .stdout(predicate::str::contains("line 2"))
+                .stdout(predicate::str::contains("line 4"))
+                .stdout(predicate::str::contains("line 5"));
+        }
+
+        #[test]
+        fn snip_not_shown_for_continuous_range() {
+            bat()
+                .arg("multiline.txt")
+                .arg("--style=numbers,snip")
+                .arg("--decorations=always")
+                .arg("--line-range=1:5")
+                .arg("--terminal-width=80")
+                .assert()
+                .success()
+                .stdout(predicate::str::contains("8<").not());
+        }
+
+        #[test]
+        fn snip_not_shown_for_single_range() {
+            bat()
+                .arg("multiline.txt")
+                .arg("--style=numbers,snip")
+                .arg("--decorations=always")
+                .arg("--line-range=3:7")
+                .arg("--terminal-width=80")
+                .assert()
+                .success()
+                .stdout(predicate::str::contains("8<").not());
+        }
+    }
+
+    mod readme_examples_tests {
+        use super::*;
+
+        #[test]
+        fn basic_display() {
+            bat()
+                .arg("test.txt")
+                .assert()
+                .success()
+                .stdout("hello world\n");
+        }
+
+        #[test]
+        fn line_numbers_only() {
+            bat()
+                .arg("-n")
+                .arg("--decorations=always")
+                .arg("--color=never")
+                .arg("test.txt")
+                .assert()
+                .success()
+                .stdout(predicate::str::starts_with("   1"));
+        }
+
+        #[test]
+        fn line_range_for_long_files() {
+            bat()
+                .arg("--line-range=:5")
+                .arg("multiline.txt")
+                .assert()
+                .success()
+                .stdout("line 1\nline 2\nline 3\nline 4\nline 5\n");
+        }
+
+        #[test]
+        fn force_colorized_output() {
+            bat()
+                .arg("--color=always")
+                .arg("--style=plain")
+                .arg("--decorations=always")
+                .arg("test.txt")
+                .assert()
+                .success();
+        }
+    }
+
+    mod plain_vs_ansi_output_tests {
+        use super::*;
+
+        #[test]
+        fn plain_output_no_ansi_codes() {
+            bat()
+                .arg("--color=never")
+                .arg("--decorations=never")
+                .arg("multiline.txt")
+                .assert()
+                .success()
+                .stdout(predicate::str::contains("\x1b[").not());
+        }
+
+        #[test]
+        fn ansi_output_contains_codes_when_forced() {
+            bat()
+                .arg("--color=always")
+                .arg("--style=plain")
+                .arg("--decorations=always")
+                .arg("output.rs")
+                .assert()
+                .success()
+                .stdout(predicate::str::contains("\x1b["));
+        }
+    }
+
+    mod line_action_behavior_tests {
+        use super::*;
+
+        #[test]
+        fn line_range_outputs_only_specified_lines() {
+            bat()
+                .arg("--line-range=3:7")
+                .arg("multiline.txt")
+                .assert()
+                .success()
+                .stdout("line 3\nline 4\nline 5\nline 6\nline 7\n");
+        }
+
+        #[test]
+        fn line_range_excludes_lines_before_range() {
+            bat()
+                .arg("--line-range=5:10")
+                .arg("multiline.txt")
+                .assert()
+                .success()
+                .stdout(predicate::str::contains("line 1").not())
+                .stdout(predicate::str::contains("line 2").not())
+                .stdout(predicate::str::contains("line 3").not())
+                .stdout(predicate::str::contains("line 4").not());
+        }
+
+        #[test]
+        fn context_around_single_line() {
+            bat()
+                .arg("--line-range=5::2")
+                .arg("multiline.txt")
+                .assert()
+                .success()
+                .stdout("line 3\nline 4\nline 5\nline 6\nline 7\n");
+        }
+    }
+
+    mod process_only_behavior_tests {
+        use super::*;
+
+        #[test]
+        fn line_range_omits_lines_before_range_in_output() {
+            bat()
+                .arg("--line-range=3:7")
+                .arg("multiline.txt")
+                .assert()
+                .success()
+                .stdout(predicate::str::starts_with("line 3\n"))
+                .stdout(predicate::str::ends_with("line 7\n"))
+                .stdout(predicate::str::contains("line 1").not())
+                .stdout(predicate::str::contains("line 2").not());
+        }
+
+        #[test]
+        fn line_range_omits_lines_after_range_in_output() {
+            bat()
+                .arg("--line-range=3:7")
+                .arg("multiline.txt")
+                .assert()
+                .success()
+                .stdout(predicate::str::contains("line 8").not())
+                .stdout(predicate::str::contains("line 9").not())
+                .stdout(predicate::str::contains("line 10").not());
+        }
+
+        #[test]
+        fn multiple_line_ranges_output_all_ranges() {
+            bat()
+                .arg("--line-range=1:2")
+                .arg("--line-range=5:6")
+                .arg("--line-range=9:10")
+                .arg("multiline.txt")
+                .assert()
+                .success()
+                .stdout("line 1\nline 2\nline 5\nline 6\nline 9\nline 10\n");
+        }
+
+        #[test]
+        fn line_range_with_snip_shows_separator_between_ranges() {
+            bat()
+                .arg("multiline.txt")
+                .arg("--style=numbers,snip")
+                .arg("--decorations=always")
+                .arg("--line-range=1:1")
+                .arg("--line-range=3:3")
+                .arg("--line-range=5:5")
+                .arg("--terminal-width=80")
+                .assert()
+                .success()
+                .stdout(predicate::str::contains("8<").count(2))
+                .stdout(predicate::str::contains("line 1"))
+                .stdout(predicate::str::contains("line 3"))
+                .stdout(predicate::str::contains("line 5"));
+        }
+    }
+
+    mod syntax_highlighting_continuity_tests {
+        use super::*;
+
+        #[test]
+        fn syntax_highlighting_works_with_line_range() {
+            bat()
+                .arg("--color=always")
+                .arg("--style=plain")
+                .arg("--decorations=always")
+                .arg("--line-range=5:10")
+                .arg("output.rs")
+                .assert()
+                .success()
+                .stdout(predicate::str::contains("\x1b["));
+        }
+
+        #[test]
+        fn plain_mode_with_line_range_outputs_raw_content() {
+            bat()
+                .arg("--plain")
+                .arg("--line-range=3:7")
+                .arg("multiline.txt")
+                .assert()
+                .success()
+                .stdout("line 3\nline 4\nline 5\nline 6\nline 7\n");
+        }
+
+        #[test]
+        fn ansi_mode_with_line_range_contains_color_codes() {
+            bat()
+                .arg("--color=always")
+                .arg("--style=plain")
+                .arg("--decorations=always")
+                .arg("--line-range=1:5")
+                .arg("output.rs")
+                .assert()
+                .success()
+                .stdout(predicate::str::contains("\x1b["));
+        }
+    }
+}
