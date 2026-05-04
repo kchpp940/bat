@@ -667,3 +667,359 @@ impl App {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::clap_app;
+    use bat::input::Input;
+    use bat::line_range::{MaxBufferedLineNumber, RangeCheckResult};
+    use bat::style::StyleComponent;
+    use bat::PagingMode;
+
+    fn build_test_app(args: &[&str]) -> App {
+        let interactive_output = false;
+        let all_args = [&["bat"], args].concat();
+        let matches = clap_app::build_app(interactive_output)
+            .try_get_matches_from(all_args)
+            .expect("Failed to parse CLI arguments");
+
+        App {
+            matches,
+            interactive_output,
+            number_from_cli: false,
+        }
+    }
+
+    fn test_inputs() -> Vec<Input<'static>> {
+        vec![Input::from_reader(Box::new("test content".as_bytes()))]
+    }
+
+    #[test]
+    fn plain_flag_sets_plain_style() {
+        let app = build_test_app(&["--plain", "test.txt"]);
+        let inputs = test_inputs();
+        let config = app.config(&inputs).expect("Failed to build config");
+
+        assert!(config.style_components.plain());
+        assert!(!config.style_components.numbers());
+        assert!(!config.style_components.grid());
+    }
+
+    #[test]
+    fn double_plain_disables_paging() {
+        let app = build_test_app(&["-pp", "test.txt"]);
+        let inputs = test_inputs();
+        let config = app.config(&inputs).expect("Failed to build config");
+
+        assert!(config.style_components.plain());
+        #[cfg(feature = "paging")]
+        assert_eq!(config.paging_mode, PagingMode::Never);
+    }
+
+    #[test]
+    fn paging_never_explicit() {
+        let app = build_test_app(&["--paging=never", "test.txt"]);
+        let inputs = test_inputs();
+        let config = app.config(&inputs).expect("Failed to build config");
+
+        #[cfg(feature = "paging")]
+        assert_eq!(config.paging_mode, PagingMode::Never);
+    }
+
+    #[test]
+    fn paging_always_explicit() {
+        let app = build_test_app(&["--paging=always", "test.txt"]);
+        let inputs = test_inputs();
+        let config = app.config(&inputs).expect("Failed to build config");
+
+        #[cfg(feature = "paging")]
+        assert_eq!(config.paging_mode, PagingMode::Always);
+    }
+
+    #[test]
+    fn single_line_range() {
+        let app = build_test_app(&["--line-range=5:5", "test.txt"]);
+        let inputs = test_inputs();
+        let config = app.config(&inputs).expect("Failed to build config");
+
+        match &config.visible_lines {
+            VisibleLines::Ranges(ranges) => {
+                assert_eq!(
+                    ranges.check(5, MaxBufferedLineNumber::Final(10)),
+                    RangeCheckResult::InRange
+                );
+                assert_ne!(
+                    ranges.check(4, MaxBufferedLineNumber::Final(10)),
+                    RangeCheckResult::InRange
+                );
+                assert_ne!(
+                    ranges.check(6, MaxBufferedLineNumber::Final(10)),
+                    RangeCheckResult::InRange
+                );
+            }
+            #[cfg(feature = "git")]
+            VisibleLines::DiffContext(_) => panic!("Expected Ranges, not DiffContext"),
+        }
+    }
+
+    #[test]
+    fn multiple_line_ranges() {
+        let app = build_test_app(&["--line-range=1:2", "--line-range=5:6", "test.txt"]);
+        let inputs = test_inputs();
+        let config = app.config(&inputs).expect("Failed to build config");
+
+        match &config.visible_lines {
+            VisibleLines::Ranges(ranges) => {
+                assert_eq!(
+                    ranges.check(1, MaxBufferedLineNumber::Final(10)),
+                    RangeCheckResult::InRange
+                );
+                assert_eq!(
+                    ranges.check(2, MaxBufferedLineNumber::Final(10)),
+                    RangeCheckResult::InRange
+                );
+                assert_eq!(
+                    ranges.check(5, MaxBufferedLineNumber::Final(10)),
+                    RangeCheckResult::InRange
+                );
+                assert_eq!(
+                    ranges.check(6, MaxBufferedLineNumber::Final(10)),
+                    RangeCheckResult::InRange
+                );
+                assert_ne!(
+                    ranges.check(3, MaxBufferedLineNumber::Final(10)),
+                    RangeCheckResult::InRange
+                );
+                assert_ne!(
+                    ranges.check(4, MaxBufferedLineNumber::Final(10)),
+                    RangeCheckResult::InRange
+                );
+            }
+            #[cfg(feature = "git")]
+            VisibleLines::DiffContext(_) => panic!("Expected Ranges, not DiffContext"),
+        }
+    }
+
+    #[test]
+    fn line_range_with_relative_from_end() {
+        let app = build_test_app(&["--line-range=-3:", "test.txt"]);
+        let inputs = test_inputs();
+        let config = app.config(&inputs).expect("Failed to build config");
+
+        match &config.visible_lines {
+            VisibleLines::Ranges(ranges) => {
+                assert_eq!(
+                    ranges.check(8, MaxBufferedLineNumber::Final(10)),
+                    RangeCheckResult::InRange
+                );
+                assert_eq!(
+                    ranges.check(9, MaxBufferedLineNumber::Final(10)),
+                    RangeCheckResult::InRange
+                );
+                assert_eq!(
+                    ranges.check(10, MaxBufferedLineNumber::Final(10)),
+                    RangeCheckResult::InRange
+                );
+            }
+            #[cfg(feature = "git")]
+            VisibleLines::DiffContext(_) => panic!("Expected Ranges, not DiffContext"),
+        }
+    }
+
+    #[test]
+    fn single_highlight_line() {
+        let app = build_test_app(&["--highlight-line=3", "test.txt"]);
+        let inputs = test_inputs();
+        let config = app.config(&inputs).expect("Failed to build config");
+
+        assert_eq!(
+            config.highlighted_lines.0.check(3, MaxBufferedLineNumber::Final(10)),
+            RangeCheckResult::InRange
+        );
+        assert_ne!(
+            config.highlighted_lines.0.check(2, MaxBufferedLineNumber::Final(10)),
+            RangeCheckResult::InRange
+        );
+        assert_ne!(
+            config.highlighted_lines.0.check(4, MaxBufferedLineNumber::Final(10)),
+            RangeCheckResult::InRange
+        );
+    }
+
+    #[test]
+    fn highlight_line_range() {
+        let app = build_test_app(&["--highlight-line=3:5", "test.txt"]);
+        let inputs = test_inputs();
+        let config = app.config(&inputs).expect("Failed to build config");
+
+        assert_eq!(
+            config.highlighted_lines.0.check(3, MaxBufferedLineNumber::Final(10)),
+            RangeCheckResult::InRange
+        );
+        assert_eq!(
+            config.highlighted_lines.0.check(4, MaxBufferedLineNumber::Final(10)),
+            RangeCheckResult::InRange
+        );
+        assert_eq!(
+            config.highlighted_lines.0.check(5, MaxBufferedLineNumber::Final(10)),
+            RangeCheckResult::InRange
+        );
+        assert_ne!(
+            config.highlighted_lines.0.check(2, MaxBufferedLineNumber::Final(10)),
+            RangeCheckResult::InRange
+        );
+        assert_ne!(
+            config.highlighted_lines.0.check(6, MaxBufferedLineNumber::Final(10)),
+            RangeCheckResult::InRange
+        );
+    }
+
+    #[test]
+    fn multiple_highlight_lines() {
+        let app = build_test_app(&["--highlight-line=2", "--highlight-line=5:7", "test.txt"]);
+        let inputs = test_inputs();
+        let config = app.config(&inputs).expect("Failed to build config");
+
+        assert_eq!(
+            config.highlighted_lines.0.check(2, MaxBufferedLineNumber::Final(10)),
+            RangeCheckResult::InRange
+        );
+        assert_eq!(
+            config.highlighted_lines.0.check(5, MaxBufferedLineNumber::Final(10)),
+            RangeCheckResult::InRange
+        );
+        assert_eq!(
+            config.highlighted_lines.0.check(6, MaxBufferedLineNumber::Final(10)),
+            RangeCheckResult::InRange
+        );
+        assert_eq!(
+            config.highlighted_lines.0.check(7, MaxBufferedLineNumber::Final(10)),
+            RangeCheckResult::InRange
+        );
+    }
+
+    #[test]
+    fn default_visible_lines_includes_all() {
+        let app = build_test_app(&["test.txt"]);
+        let inputs = test_inputs();
+        let config = app.config(&inputs).expect("Failed to build config");
+
+        match &config.visible_lines {
+            VisibleLines::Ranges(ranges) => {
+                assert_eq!(
+                    ranges.check(1, MaxBufferedLineNumber::Final(100)),
+                    RangeCheckResult::InRange
+                );
+                assert_eq!(
+                    ranges.check(50, MaxBufferedLineNumber::Final(100)),
+                    RangeCheckResult::InRange
+                );
+                assert_eq!(
+                    ranges.check(100, MaxBufferedLineNumber::Final(100)),
+                    RangeCheckResult::InRange
+                );
+            }
+            #[cfg(feature = "git")]
+            VisibleLines::DiffContext(_) => panic!("Expected Ranges, not DiffContext"),
+        }
+    }
+
+    #[test]
+    fn default_highlighted_lines_is_none() {
+        let app = build_test_app(&["test.txt"]);
+        let inputs = test_inputs();
+        let config = app.config(&inputs).expect("Failed to build config");
+
+        assert_ne!(
+            config.highlighted_lines.0.check(1, MaxBufferedLineNumber::Final(10)),
+            RangeCheckResult::InRange
+        );
+        assert_ne!(
+            config.highlighted_lines.0.check(5, MaxBufferedLineNumber::Final(10)),
+            RangeCheckResult::InRange
+        );
+    }
+
+    #[test]
+    fn no_paging_flag_disables_paging() {
+        let app = build_test_app(&["--no-paging", "test.txt"]);
+        let inputs = test_inputs();
+        let config = app.config(&inputs).expect("Failed to build config");
+
+        #[cfg(feature = "paging")]
+        assert_eq!(config.paging_mode, PagingMode::Never);
+    }
+
+    #[test]
+    fn number_flag_enables_line_numbers() {
+        let app = build_test_app(&["--number", "--decorations=always", "test.txt"]);
+        let inputs = test_inputs();
+        let config = app.config(&inputs).expect("Failed to build config");
+
+        assert!(config.style_components.numbers());
+        assert!(!config.style_components.plain());
+    }
+
+    #[test]
+    fn plain_then_number_priority() {
+        let app = build_test_app(&["--plain", "--number", "test.txt"]);
+        let inputs = test_inputs();
+        let config = app.config(&inputs).expect("Failed to build config");
+
+        assert!(config.style_components.numbers());
+        assert!(!config.style_components.plain());
+    }
+
+    #[test]
+    fn line_range_open_start() {
+        let app = build_test_app(&["--line-range=:5", "test.txt"]);
+        let inputs = test_inputs();
+        let config = app.config(&inputs).expect("Failed to build config");
+
+        match &config.visible_lines {
+            VisibleLines::Ranges(ranges) => {
+                assert_eq!(
+                    ranges.check(1, MaxBufferedLineNumber::Final(10)),
+                    RangeCheckResult::InRange
+                );
+                assert_eq!(
+                    ranges.check(5, MaxBufferedLineNumber::Final(10)),
+                    RangeCheckResult::InRange
+                );
+                assert_ne!(
+                    ranges.check(6, MaxBufferedLineNumber::Final(10)),
+                    RangeCheckResult::InRange
+                );
+            }
+            #[cfg(feature = "git")]
+            VisibleLines::DiffContext(_) => panic!("Expected Ranges, not DiffContext"),
+        }
+    }
+
+    #[test]
+    fn line_range_open_end() {
+        let app = build_test_app(&["--line-range=5:", "test.txt"]);
+        let inputs = test_inputs();
+        let config = app.config(&inputs).expect("Failed to build config");
+
+        match &config.visible_lines {
+            VisibleLines::Ranges(ranges) => {
+                assert_ne!(
+                    ranges.check(4, MaxBufferedLineNumber::Final(10)),
+                    RangeCheckResult::InRange
+                );
+                assert_eq!(
+                    ranges.check(5, MaxBufferedLineNumber::Final(10)),
+                    RangeCheckResult::InRange
+                );
+                assert_eq!(
+                    ranges.check(10, MaxBufferedLineNumber::Final(10)),
+                    RangeCheckResult::InRange
+                );
+            }
+            #[cfg(feature = "git")]
+            VisibleLines::DiffContext(_) => panic!("Expected Ranges, not DiffContext"),
+        }
+    }
+}

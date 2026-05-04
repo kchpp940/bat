@@ -1019,3 +1019,104 @@ impl Colors {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::config::Config;
+    use crate::line_range::MaxBufferedLineNumber;
+    use crate::output::OutputHandle;
+
+    #[test]
+    fn line_action_variants_are_distinct() {
+        assert_ne!(LineAction::Print, LineAction::ProcessOnly);
+        assert_ne!(LineAction::Print, LineAction::Skip);
+        assert_ne!(LineAction::ProcessOnly, LineAction::Skip);
+    }
+
+    #[test]
+    fn simple_printer_print_action_outputs_content() {
+        let config = Config::default();
+        let mut printer = SimplePrinter::new(&config);
+        let mut output = Vec::new();
+
+        let result = printer.print_line(
+            LineAction::Print,
+            &mut OutputHandle::IoWrite(&mut output),
+            1,
+            b"hello world\n",
+            MaxBufferedLineNumber::Tentative(1),
+        );
+
+        assert!(result.is_ok());
+        assert_eq!(output, b"hello world\n");
+    }
+
+    #[test]
+    fn simple_printer_process_only_action_skips_output() {
+        let config = Config::default();
+        let mut printer = SimplePrinter::new(&config);
+        let mut output = Vec::new();
+
+        let result = printer.print_line(
+            LineAction::ProcessOnly,
+            &mut OutputHandle::IoWrite(&mut output),
+            1,
+            b"hello world\n",
+            MaxBufferedLineNumber::Tentative(1),
+        );
+
+        assert!(result.is_ok());
+        assert_eq!(output, b"");
+    }
+
+    #[test]
+    fn simple_printer_skip_action_skips_output() {
+        let config = Config::default();
+        let mut printer = SimplePrinter::new(&config);
+        let mut output = Vec::new();
+
+        let result = printer.print_line(
+            LineAction::Skip,
+            &mut OutputHandle::IoWrite(&mut output),
+            1,
+            b"hello world\n",
+            MaxBufferedLineNumber::Tentative(1),
+        );
+
+        assert!(result.is_ok());
+        assert_eq!(output, b"");
+    }
+
+    #[test]
+    fn simple_printer_process_only_equals_skip() {
+        let config = Config::default();
+        let mut printer1 = SimplePrinter::new(&config);
+        let mut printer2 = SimplePrinter::new(&config);
+        let mut output1 = Vec::new();
+        let mut output2 = Vec::new();
+
+        let line = b"test content\n";
+
+        let result1 = printer1.print_line(
+            LineAction::ProcessOnly,
+            &mut OutputHandle::IoWrite(&mut output1),
+            1,
+            line,
+            MaxBufferedLineNumber::Tentative(1),
+        );
+
+        let result2 = printer2.print_line(
+            LineAction::Skip,
+            &mut OutputHandle::IoWrite(&mut output2),
+            1,
+            line,
+            MaxBufferedLineNumber::Tentative(1),
+        );
+
+        assert!(result1.is_ok());
+        assert!(result2.is_ok());
+        assert_eq!(output1, output2);
+        assert_eq!(output1, b"");
+    }
+}
